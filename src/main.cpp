@@ -1,83 +1,115 @@
 #include <Arduino.h>
 
-// Charlieplexing 8x8 LED matrix — ESP32
-// Скануємо всі 64 діоди по черзі
-
 #define NUM_PINS 16
-#define LED_DELAY_MS 80   // час горіння одного діода (мс)
-
 uint8_t pins[NUM_PINS] = {21, 22, 18, 19, 5, 17, 16, 4, 23, 25, 26, 27, 14, 13, 12, 2};
 
-// Пари {anode_index, cathode_index} — індекси в масиві pins[]
-// Витягнуто з матриці адресації (тільки валідні LED, без "-")
 struct LEDPair {
-  uint8_t anode;   // індекс в pins[]
-  uint8_t cathode; // індекс в pins[]
-  const char* label;
+  uint8_t anode;
+  uint8_t cathode;
 };
 
-const LEDPair leds[] = {
-  // Рядок 1 (anode = pin[8] = GPIO23)
-  {8,  4,  "А1"}, {8,  1,  "Б1"}, {8,  6,  "В1"}, {8,  0,  "Г1"},
-  {8,  12, "Д1"}, {8,  7,  "Е1"}, {8,  10, "Ж1"}, {8,  15, "З1"},
-  // Рядок 2 (anode = pin[9] = GPIO25)
-  {9,  4,  "А2"}, {9,  1,  "Б2"}, {9,  6,  "В2"}, {9,  0,  "Г2"},
-  {9,  12, "Д2"}, {9,  7,  "Е2"}, {9,  10, "Ж2"}, {9,  15, "З2"},
-  // Рядок 3 (anode = pin[13] = GPIO13)
-  {13, 4,  "А3"}, {13, 1,  "Б3"}, {13, 6,  "В3"}, {13, 0,  "Г3"},
-  {13, 12, "Д3"}, {13, 7,  "Е3"}, {13, 10, "Ж3"}, {13, 15, "З3"},
-  // Рядок 4 (anode = pin[5] = GPIO17)
-  {5,  4,  "А4"}, {5,  1,  "Б4"}, {5,  6,  "В4"}, {5,  0,  "Г4"},
-  {5,  12, "Д4"}, {5,  7,  "Е4"}, {5,  10, "Ж4"}, {5,  15, "З4"},
-  // Рядок 5 (anode = pin[14] = GPIO12)
-  {14, 4,  "А5"}, {14, 1,  "Б5"}, {14, 6,  "В5"}, {14, 0,  "Г5"},
-  {14, 12, "Д5"}, {14, 7,  "Е5"}, {14, 10, "Ж5"}, {14, 15, "З5"},
-  // Рядок 6 (anode = pin[3] = GPIO19)
-  {3,  4,  "А6"}, {3,  1,  "Б6"}, {3,  6,  "В6"}, {3,  0,  "Г6"},
-  {3,  12, "Д6"}, {3,  7,  "Е6"}, {3,  10, "Ж6"}, {3,  15, "З6"},
-  // Рядок 7 (anode = pin[2] = GPIO18)
-  {2,  4,  "А7"}, {2,  1,  "Б7"}, {2,  6,  "В7"}, {2,  0,  "Г7"},
-  {2,  12, "Д7"}, {2,  7,  "Е7"}, {2,  10, "Ж7"}, {2,  15, "З7"},
-  // Рядок 8 (anode = pin[11] = GPIO27)
-  {11, 4,  "А8"}, {11, 1,  "Б8"}, {11, 6,  "В8"}, {11, 0,  "Г8"},
-  {11, 12, "Д8"}, {11, 7,  "Е8"}, {11, 10, "Ж8"}, {11, 15, "З8"},
+// Твоя перевірена карта 64 діодів
+const LEDPair leds[64] = {
+  {8,4},{8,1},{8,6},{8,0},{8,12},{8,7},{8,10},{8,15},   // Стовпчик 1
+  {9,4},{9,1},{9,6},{9,0},{9,12},{9,7},{9,10},{9,15},   // Стовпчик 2
+  {13,4},{13,1},{13,6},{13,0},{13,12},{13,7},{13,10},{13,15}, // Стовпчик 3
+  {5,4},{5,1},{5,6},{5,0},{5,12},{5,7},{5,10},{5,15},   // Стовпчик 4
+  {14,4},{14,1},{14,6},{14,0},{14,12},{14,7},{14,10},{14,15}, // Стовпчик 5
+  {3,4},{3,1},{3,6},{3,0},{3,12},{3,7},{3,10},{3,15},   // Стовпчик 6
+  {2,4},{2,1},{2,6},{2,0},{2,12},{2,7},{2,10},{2,15},   // Стовпчик 7
+  {11,4},{11,1},{11,6},{11,0},{11,12},{11,7},{11,10},{11,15}  // Стовпчик 8
 };
 
-const uint8_t NUM_LEDS = sizeof(leds) / sizeof(leds[0]);
+// Маски для анімації: Серце, А, Н, Я
+const uint8_t heart_frame[8] = {
+  0b00000000,
+  0b01100110,
+  0b11111111,
+  0b11111111,
+  0b11111111,
+  0b01111110,
+  0b00111100,
+  0b00011000
+};
 
-// Вимкнути всі піни (переводимо в INPUT = Hi-Z)
-void allPinsFloat() {
-  for (int i = 0; i < NUM_PINS; i++) {
-    pinMode(pins[i], INPUT);
+const uint8_t anya_font[3][8] = {
+  { // А
+    0b00111100,
+    0b01000010,
+    0b10000001,
+    0b10000001,
+    0b11111111,
+    0b10000001,
+    0b10000001,
+    0b10000001
+  },
+  { // Н
+    0b10000001,
+    0b10000001,
+    0b10000001,
+    0b11111111,
+    0b11111111,
+    0b10000001,
+    0b10000001,
+    0b10000001
+  },
+  { // Я (Виправлена: компактніша і з ніжкою)
+    0b01111110,
+    0b10000010,
+    0b10000010,
+    0b01111110,
+    0b00001010,
+    0b00010010,
+    0b00100010,
+    0b01000010
   }
+};
+
+void allPinsFloat() {
+  for (int i = 0; i < NUM_PINS; i++) pinMode(pins[i], INPUT);
 }
 
-// Запалити один діод: anode HIGH, cathode LOW, решта INPUT
-void lightLED(uint8_t anode_idx, uint8_t cathode_idx) {
-  allPinsFloat();
-  pinMode(pins[cathode_idx], OUTPUT);
-  digitalWrite(pins[cathode_idx], LOW);
-  pinMode(pins[anode_idx], OUTPUT);
-  digitalWrite(pins[anode_idx], HIGH);
+void drawFrame(const uint8_t frame[8], int duration_ms) {
+  unsigned long start = millis();
+  while (millis() - start < duration_ms) {
+    for (int row = 0; row < 8; row++) {
+      for (int col = 0; col < 8; col++) {
+        if ((frame[row] >> (7 - col)) & 0x01) {
+          int index = col * 8 + row;
+          pinMode(pins[leds[index].anode], OUTPUT);
+          digitalWrite(pins[leds[index].anode], HIGH);
+          pinMode(pins[leds[index].cathode], OUTPUT);
+          digitalWrite(pins[leds[index].cathode], LOW);
+          
+          delayMicroseconds(350);
+          
+          pinMode(pins[leds[index].anode], INPUT);
+          pinMode(pins[leds[index].cathode], INPUT);
+        }
+      }
+    }
+  }
 }
 
 void setup() {
-  Serial.begin(115200);
   allPinsFloat();
-  Serial.println("Charlieplex scan start");
 }
 
 void loop() {
-  for (uint8_t i = 0; i < NUM_LEDS; i++) {
-    lightLED(leds[i].anode, leds[i].cathode);
-    Serial.printf("LED %2d: %s  (GPIO %d -> %d)\n",
-      i + 1,
-      leds[i].label,
-      pins[leds[i].anode],
-      pins[leds[i].cathode]
-    );
-    delay(LED_DELAY_MS);
+  // 1. Сердечко
+  drawFrame(heart_frame, 1500);
+  delay(200);
+
+  // 2. Ім'я АНЯ
+  for (int i = 0; i < 3; i++) {
+    drawFrame(anya_font[i], 1000);
+    allPinsFloat();
+    delay(150);
   }
+
+  // 3. Знову сердечко
+  drawFrame(heart_frame, 1500);
+  
   allPinsFloat();
-  delay(300); // пауза між повними циклами
+  delay(1000); // Пауза перед наступним циклом
 }
